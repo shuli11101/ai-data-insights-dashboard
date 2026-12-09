@@ -346,11 +346,13 @@ const loadHistory = async () => {
     history.value = list.map((item) => {
       const mode = sceneToMode(item.scene)
       // 优先展示服务端按第一句话生成的标题，老数据没有标题时退回最后一条消息
-      const title = item.title || item.lastMessage || modeLabel(mode)
+      const rawTitle = item.title || item.lastMessage || modeLabel(mode)
+      // JD 拆解的标题常带「职位名称：」前缀，展示前剥掉（中英文冒号都处理）
+      const title = item.scene === 'jd' ? rawTitle.replace(/^职位名称[：:]\s*/, '') : rawTitle
       return {
         id: item.conversationId,
         mode,
-        title: title.replace(/\s+/g, ' ').trim().slice(0, 24),
+        title: title.replace(/\s+/g, ' ').trim().slice(0, 24) || modeLabel(mode),
         time: item.updateTime,
         messageCount: item.messageCount,
       }

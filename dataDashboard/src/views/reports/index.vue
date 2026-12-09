@@ -248,11 +248,14 @@ const buildConversationRows = (list: ConversationSummary[]): ReportRow[] =>
     .map((item) => {
       const type: ReportType = item.scene === 'skill' ? 'skill' : 'jd'
       const dateText = formatDay(item.updateTime)
+      // JD 拆解的标题常带「职位名称：」前缀，展示前剥掉（中英文冒号都处理），剥完为空回退默认文案
+      const rawTitle = item.title || `${TYPE_LABELS[type]}报告`
+      const title = item.scene === 'jd' ? rawTitle.replace(/^职位名称[：:]\s*/, '').trim() : rawTitle
 
       return {
         id: `c-${item.conversationId}`,
         type,
-        title: item.title || `${TYPE_LABELS[type]}报告`,
+        title: title || `${TYPE_LABELS[type]}报告`,
         meta: [dateText, `${item.messageCount} 条消息`].filter(Boolean).join(' · '),
         score: conversationScore(item),
         timestamp: parseTime(item.updateTime),
