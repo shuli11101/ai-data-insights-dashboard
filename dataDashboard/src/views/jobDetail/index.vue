@@ -40,6 +40,8 @@
             <el-button type="primary" class="sheet__btn sheet__btn--primary" @click="matchVisible = true">AI
               分析匹配度</el-button>
             <el-button class="sheet__btn" @click="jdVisible = true">JD 岗位描述</el-button>
+            <a v-if="job.source_url" class="el-button sheet__btn" :href="job.source_url" target="_blank"
+              rel="noopener noreferrer">查看原始招聘页</a>
             <el-button class="sheet__icon-btn" :icon="job.favorited ? StarFilled : Star" :loading="favoriting"
               :title="job.favorited ? '取消收藏' : '收藏'" @click="toggleFavorite" />
             <el-button class="sheet__icon-btn" :icon="Share" title="分享" @click="handleShare" />

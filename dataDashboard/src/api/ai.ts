@@ -1,6 +1,6 @@
 import { getToken } from '@/utils/token'
 
-export type AiScene = 'skill' | 'jd' | 'jdDesc' | 'chat'
+export type AiScene = 'skill' | 'jd' | 'jdDesc' | 'chat' | 'jobSearch'
 
 /** 多轮对话消息：role 只允许 user / assistant，system 由服务端拼装 */
 export interface AiMessage {
@@ -91,7 +91,7 @@ export interface StreamAIOptions {
   scene: AiScene
   // 待分析正文内容（单轮场景使用）
   input?: string
-  // 多轮对话消息（scene=chat 使用，与 input 二选一）
+  // 多轮对话消息（chat / jobSearch，与 input 二选一）
   messages?: AiMessage[]
   // 附加信息：岗位详情等
   context?: string
@@ -106,7 +106,7 @@ export interface StreamAIOptions {
 
 /**
  * 流式调用AI分析接口
- * 单轮场景传 input，多轮对话（scene=chat）传完整 messages 历史
+ * 单轮场景传 input，多轮场景传完整 messages 历史
  */
 export async function streamAI({
   scene,

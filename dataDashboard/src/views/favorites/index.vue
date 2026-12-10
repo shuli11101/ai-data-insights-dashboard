@@ -42,6 +42,16 @@
           </div>
         </div>
 
+        <div v-if="rows.length" class="comparison-controls">
+          <span>已选 {{ selectedIds.length }}/3 · 选择 2–3 个职位对比</span>
+          <el-tag v-for="row in selectedRows" :key="row.id" closable @close="toggleSelection(row.id)">
+            {{ row.jobName }}
+          </el-tag>
+          <el-button type="primary" :disabled="selectedRows.length < 2" @click="openComparison">
+            对比职位
+          </el-button>
+        </div>
+
         <!-- 收藏列表 -->
         <section v-loading="loading" class="sheet">
           <div v-if="error" class="sheet__state">
@@ -61,6 +71,11 @@
 
           <template v-else>
             <div v-for="row in pagedRows" :key="row.id" class="row" @click="openJob(row)">
+              <span class="row__select" @click.stop>
+                <el-checkbox :model-value="selectedIds.includes(row.id)"
+                  :disabled="selectedIds.length >= 3 && !selectedIds.includes(row.id)"
+                  :aria-label="'选择对比 ' + row.jobName" @change="toggleSelection(row.id)" />
+              </span>
               <div class="row__main">
                 <h2 class="row__title">{{ row.jobName }}</h2>
                 <p class="row__meta">{{ row.meta }}</p>
@@ -98,8 +113,44 @@
         </footer>
       </template>
 
+      <el-dialog v-model="comparisonVisible" title="职位对比" width="min(960px, calc(100% - 32px))">
+        <div class="comparison-scroll" tabindex="0" role="region" aria-label="职位对比表格">
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th scope="col">对比项</th>
+                <th v-for="row in selectedRows" :key="row.id" scope="col">
+                  {{ row.jobName }}
+                  <span v-if="row.company" class="comparison-company">{{ row.company }}</span>
+                  <span v-if="comparisonDetails[row.id]?.loading" class="comparison-company" role="status">正在加载详情</span>
+                  <div v-else-if="comparisonDetails[row.id]?.failed">
+                    <span class="comparison-company">详情加载失败</span>
+                    <el-button link type="primary" @click="loadComparisonDetail(row.id)">重试</el-button>
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="field in comparisonFields" :key="field.label">
+                <th scope="row">{{ field.label }}</th>
+                <td v-for="row in selectedRows" :key="row.id">{{ field.value(row) }}</td>
+              </tr>
+              <tr>
+                <th scope="row">岗位详情</th>
+                <td v-for="row in selectedRows" :key="row.id">
+                  <el-button link type="primary" @click="openJob(row)">查看详情</el-button>
+                  <a v-if="comparisonDetails[row.id]?.detail?.source_url" class="comparison-source"
+                    :href="comparisonDetails[row.id]?.detail?.source_url ?? undefined" target="_blank"
+                    rel="noopener noreferrer">查看原始招聘页</a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </el-dialog>
+
       <!-- 未登录 -->
-      <div v-else class="favorites__gate">
+      <div v-if="!isLoggedIn" class="favorites__gate">
         <p class="favorites__gate-title">登录后查看收藏的职位</p>
         <p class="favorites__gate-desc">收藏记录会同步到你的账号</p>
         <el-button type="primary" class="favorites__gate-btn" @click="router.push('/login')">去登录</el-button>
@@ -116,10 +167,13 @@ import { ArrowDown, ArrowRight, Search } from '@element-plus/icons-vue'
 
 import {
   getFavoriteList,
+  getJobDetail,
   getMatchReportList,
   removeFavorite,
   type FavoriteJobItem,
+  type JobDetail,
 } from '@/api/server'
+import { formatSalary, type SalaryFields } from '@/utils/job'
 import { getToken } from '@/utils/token'
 
 interface FavoriteRow {
@@ -129,6 +183,11 @@ interface FavoriteRow {
   meta: string
   /** 城市，用于筛选 */
   city: string
+  company: string
+  experience: string
+  skillTags: string[]
+  salaryMin: number | null
+  salaryMax: number | null
   tags: string[]
   salary: string
   /** 岗位匹配度，未分析过为 null */
@@ -152,6 +211,66 @@ const isLoggedIn = Boolean(getToken())
 const loading = ref(false)
 const error = ref('')
 const rows = ref<FavoriteRow[]>([])
+const selectedIds = ref<number[]>([])
+const selectedRows = computed(() => selectedIds.value
+  .map((id) => rows.value.find((row) => row.id === id))
+  .filter((row): row is FavoriteRow => row !== undefined))
+const comparisonVisible = ref(false)
+const comparisonDetails = ref<Partial<Record<number, { loading?: boolean; failed?: boolean; detail?: JobDetail }>>>({})
+const reportsUnavailable = ref(false)
+
+const toggleSelection = (id: number) => {
+  if (selectedIds.value.includes(id)) {
+    selectedIds.value = selectedIds.value.filter((selectedId) => selectedId !== id)
+  } else if (selectedIds.value.length < 3) {
+    selectedIds.value = [...selectedIds.value, id]
+  }
+}
+
+const loadComparisonDetail = async (id: number) => {
+  if (comparisonDetails.value[id]?.loading) return
+  comparisonDetails.value[id] = { loading: true }
+  try {
+    comparisonDetails.value[id] = { detail: await getJobDetail(id) }
+  } catch {
+    comparisonDetails.value[id] = { failed: true }
+  }
+}
+
+const openComparison = () => {
+  if (selectedRows.value.length < 2) return
+  comparisonVisible.value = true
+  for (const row of selectedRows.value) void loadComparisonDetail(row.id)
+}
+
+const detailFor = (row: FavoriteRow) => comparisonDetails.value[row.id]?.detail
+const comparisonFields: { label: string; value: (row: FavoriteRow) => string }[] = [
+  {
+    label: '薪资',
+    value: (row) => {
+      const detail = detailFor(row)
+      const salary: SalaryFields = detail ?? { salary_min: row.salaryMin, salary_max: row.salaryMax }
+      return salary.salary_desc?.trim() || (salary.salary_min != null && salary.salary_max != null)
+        ? formatSalary(salary)
+        : '未提供'
+    },
+  },
+  { label: '城市', value: (row) => detailFor(row)?.city?.trim() || row.city?.trim() || '未提供' },
+  { label: '经验', value: (row) => detailFor(row)?.experience?.trim() || row.experience?.trim() || '未提供' },
+  {
+    label: '学历',
+    value: (row) => {
+      const state = comparisonDetails.value[row.id]
+      if (state?.loading) return '加载中'
+      if (state?.failed) return '暂不可用'
+      return state?.detail?.degree?.trim() || '未提供'
+    },
+  },
+  { label: '技能', value: (row) => row.skillTags.join('、') || '未提供' },
+  { label: '匹配分', value: (row) => row.score === null
+    ? (reportsUnavailable.value ? '暂不可用' : '未分析')
+    : `${row.score}%` },
+]
 
 const activeCity = ref('')
 const keyword = ref('')
@@ -189,6 +308,11 @@ const buildRow = (item: FavoriteJobItem, score: number | null): FavoriteRow => (
     .filter(Boolean)
     .join(' · '),
   city: item.city,
+  company: item.company,
+  experience: item.experience,
+  skillTags: item.skillTags ?? [],
+  salaryMin: item.salaryMin,
+  salaryMax: item.salaryMax,
   tags: (item.skillTags ?? []).slice(0, 3),
   salary: `${item.salaryMin}–${item.salaryMax}K`,
   score,
@@ -207,11 +331,13 @@ const loadFavorites = async () => {
     const [favorites, reports] = await Promise.all([
       getFavoriteList(),
       // 匹配报告只是加分项，失败不阻塞列表
-      getMatchReportList().catch(() => ({ list: [], total: 0 })),
+      getMatchReportList().catch(() => null),
     ])
 
-    const scoreMap = new Map(reports.list.map((item) => [item.jobId, Math.round(item.score)]))
+    reportsUnavailable.value = reports === null
+    const scoreMap = new Map((reports?.list ?? []).map((item) => [item.jobId, Math.round(item.score)]))
     rows.value = favorites.list.map((item) => buildRow(item, scoreMap.get(item.id) ?? null))
+    selectedIds.value = selectedRows.value.map((row) => row.id)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '收藏列表加载失败'
   } finally {
@@ -296,6 +422,8 @@ const unfavorite = async (row: FavoriteRow) => {
   try {
     await removeFavorite(row.id)
     rows.value = rows.value.filter((item) => item.id !== row.id)
+    selectedIds.value = selectedIds.value.filter((id) => id !== row.id)
+    if (selectedRows.value.length < 2) comparisonVisible.value = false
     ElMessage.success('已取消收藏')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '操作失败')
@@ -306,6 +434,61 @@ onMounted(loadFavorites)
 </script>
 
 <style scoped lang="scss">
+.comparison-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 16px;
+  color: #475569;
+  font-size: 14px;
+}
+
+.row__select {
+  flex-shrink: 0;
+}
+
+.comparison-source {
+  display: block;
+  color: var(--el-color-primary);
+}
+
+.comparison-scroll {
+  overflow-x: auto;
+}
+
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  color: #334155;
+
+  th,
+  td {
+    min-width: 145px;
+    padding: 12px;
+    border-bottom: 1px solid #e2ebeb;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  th:first-child {
+    min-width: 80px;
+  }
+
+  thead th {
+    background: #f3f8f7;
+    color: #172e32;
+  }
+}
+
+.comparison-company {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: normal;
+}
+
 .favorites {
   min-height: 100%;
   font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;

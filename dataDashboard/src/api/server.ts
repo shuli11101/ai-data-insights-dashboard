@@ -80,6 +80,7 @@ interface JobPosition {
 export interface JobDetail extends JobPosition {
   city: string
   district: string | null
+  source_url?: string | null
   /** 岗位描述正文；缺失时前端回退到 tags_all 中的长文本 */
   jd?: string | null
   /** 岗位抓取时间，用于计算「发布于 x 天前」 */

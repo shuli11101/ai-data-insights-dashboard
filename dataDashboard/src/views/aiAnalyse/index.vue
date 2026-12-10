@@ -24,7 +24,8 @@
         <p class="ai-rail__label">分析方式</p>
         <div class="ai-rail__modes">
           <el-button v-for="mode in modes" :key="mode.value" class="ai-mode"
-            :class="{ 'is-active': activeTab === mode.value }" @click="changeAnalysis(mode.value)">
+            :class="{ 'is-active': activeTab === mode.value }" :aria-pressed="activeTab === mode.value"
+            @click="changeAnalysis(mode.value)">
             <el-icon class="ai-mode__icon" :size="20">
               <component :is="mode.icon" />
             </el-icon>
@@ -108,7 +109,8 @@
         <!-- 窄屏隐藏左侧栏后，用胶囊按钮切换分析方式 -->
         <div class="ai-chat__mobile-modes">
           <el-button v-for="mode in modes" :key="mode.value" class="ai-mobile-mode" round size="small"
-            :class="{ 'is-active': activeTab === mode.value }" @click="changeAnalysis(mode.value)">
+            :class="{ 'is-active': activeTab === mode.value }" :aria-pressed="activeTab === mode.value"
+            @click="changeAnalysis(mode.value)">
             {{ mode.short }}
           </el-button>
         </div>
@@ -166,7 +168,16 @@
                   <span></span>
                 </div>
 
-                <p v-if="message.streaming && error" class="ai-msg__notice ai-msg__notice--error">{{ error }}</p>
+                <div v-if="message.sources?.length" class="ai-msg__sources">
+                  <span>检索到的岗位</span>
+                  <ul>
+                    <li v-for="source in message.sources" :key="source.id">
+                      <RouterLink :to="`/job/${source.id}`" target="_blank" rel="noopener">
+                        {{ source.title }}
+                      </RouterLink>
+                    </li>
+                  </ul>
+                </div>
               </div>
             </template>
           </div>
@@ -183,9 +194,10 @@
               :autosize="{ minRows: 1, maxRows: 6 }" resize="none" :placeholder="placeholder"
               @keydown.enter.exact="handleEnter" />
 
-            <el-button type="primary" class="ai-composer__send" :disabled="!content.trim() || loading"
+            <el-button type="primary" class="ai-composer__send" :disabled="!content.trim() || loading || restoringHistory"
               @click="startAnalysis">发送</el-button>
           </div>
+          <p v-if="!isSingle && error" class="ai-msg__notice ai-msg__notice--error" role="alert">{{ error }}</p>
           <p class="ai-composer__hint">分析结果仅供参考，请以岗位原文为准。</p>
         </footer>
       </div>
@@ -202,19 +214,17 @@ import type { Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { InputInstance } from 'element-plus'
-import { ChatDotRound, DataAnalysis, Document, Lock, Plus } from '@element-plus/icons-vue'
+import { ChatDotRound, DataAnalysis, Document, Lock, Plus, Search } from '@element-plus/icons-vue'
 
 import { useAIStream } from '@/composables/useAIStream'
 import type { AiMessage } from '@/api/ai'
 import { deleteConversations, getConversation, listConversations } from '@/api/conversation'
-import type { ConversationDetail } from '@/api/conversation'
 import { getToken } from '@/utils/token'
 
 import AnalysisReport from './analysis-report.vue'
 import LoginGuide from './login-guide.vue'
 
-/** 三种分析方式：1 = 个人技能评估，2 = JD 岗位拆解，3 = AI 对话 */
-type AnalysisMode = '1' | '2' | '3'
+type AnalysisMode = '1' | '2' | '3' | '4'
 
 interface AnalysisModeItem {
   value: AnalysisMode
@@ -228,14 +238,14 @@ const modes: AnalysisModeItem[] = [
   { value: '1', title: '个人技能评估', short: '技能评估', desc: '生成技能覆盖报告', icon: DataAnalysis },
   { value: '2', title: 'JD 岗位拆解', short: 'JD 拆解', desc: '生成岗位匹配报告', icon: Document },
   { value: '3', title: 'AI 对话', short: 'AI 对话', desc: '多轮聊天，随时追问', icon: ChatDotRound },
+  { value: '4', title: '岗位问答', short: '岗位问答', desc: '查岗位正文，查看回答来源', icon: Search },
 ]
 
-/** 当前分析方式：支持通过 ?mode=1|2|3 直接进入对应模式，非法值退回技能评估 */
+const parseMode = (mode: unknown): AnalysisMode | undefined =>
+  mode === '1' || mode === '2' || mode === '3' || mode === '4' ? mode : undefined
+
 const route = useRoute()
-const initialMode = route.query.mode
-const activeTab = ref<AnalysisMode>(
-  initialMode === '2' || initialMode === '3' ? initialMode : '1',
-)
+const activeTab = ref<AnalysisMode>(parseMode(route.query.mode) ?? '1')
 
 /** 未登录：隐藏新对话与历史，右侧下半页展示登录引导并挡住页面操作 */
 const isGuest = !getToken()
@@ -260,20 +270,53 @@ interface ChatDisplayItem {
   content: string
   /** true 表示这是正在流式输出的回复 */
   streaming?: boolean
+  sources?: { id: string; title: string }[]
+}
+
+/** 岗位问答模式的回复渲染 */
+const cleanJobSearchText = (text: string, sources: NonNullable<ChatDisplayItem['sources']> = []) => {
+  const names = new Map(sources.map(({ id, title }) => [id, title]))
+  return text
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/(?:岗位[ \t]*[#＃]|(?<![A-Za-z0-9_])[#＃])([1-9]\d*)/g,
+      (_, id: string) => names.get(id) ?? '该岗位')
+    .trimEnd()
+}
+
+const jobSearchReplyForDisplay = (message: ChatDisplayItem): ChatDisplayItem => {
+  if (message.role !== 'assistant') return message
+
+  // 后端附加的清单只用于生成岗位链接。
+  const heading = '\n\n**检索到的岗位**\n'
+  const index = message.content.lastIndexOf(heading)
+  if (index < 0) return { ...message, content: cleanJobSearchText(message.content) }
+
+  // 提取出岗位信息
+  const sources: NonNullable<ChatDisplayItem['sources']> = []
+  for (const line of message.content.slice(index + heading.length).trim().split('\n')) {
+    const match = /^- 岗位 #([1-9]\d*) · (.+)$/.exec(line)
+    if (!match?.[1] || !match[2]) {
+      const text = message.streaming ? message.content.slice(0, index) : message.content
+      return { ...message, content: cleanJobSearchText(text) }
+    }
+    sources.push({ id: match[1], title: match[2] })
+  }
+  return { ...message, content: cleanJobSearchText(message.content.slice(0, index), sources), sources }
 }
 
 const chatDisplay = computed<ChatDisplayItem[]>(() => {
-  const list: ChatDisplayItem[] = chatMessages.value.map((message) => ({ ...message }))
+  const list: ChatDisplayItem[] = [...chatMessages.value]
   if (loading.value) {
     list.push({ role: 'assistant', content: raw.value, streaming: true })
   }
-  return list
+  return activeTab.value === '4' ? list.map(jobSearchReplyForDisplay) : list
 })
 
 const hasConversation = computed(() => Boolean(currentPrompt.value) || chatMessages.value.length > 0)
 
 /** 技术栈分析 / JD 拆解为单轮分析，结果以报告卡片展示 */
-const isSingle = computed(() => activeTab.value !== '3')
+const isSingle = computed(() => activeTab.value === '1' || activeTab.value === '2')
 
 /** 是否已有内容区（单轮看是否已提交，多轮看是否有消息） */
 const showContent = computed(() => (isSingle.value ? Boolean(currentPrompt.value) : hasConversation.value))
@@ -312,11 +355,13 @@ const allSelected = computed(
 
 /** 当前会话 ID：后端首帧回传，同一轮对话的后续提问沿用它 */
 const conversationId = ref('')
+const restoringHistory = ref(false)
 
-/** 后端 scene 到页面分析方式的映射：多轮对话统一归到 AI 对话 */
+/** 后端 scene 到页面分析方式的映射 */
 const sceneToMode = (scene: string): AnalysisMode => {
   if (scene === 'skill') return '1'
   if (scene === 'jd' || scene === 'jdDesc') return '2'
+  if (scene === 'jobSearch') return '4'
   return '3'
 }
 
@@ -373,7 +418,7 @@ const startAnalysis = async () => {
   if (isGuest) return
 
   const text = content.value.trim()
-  if (!text || loading.value) return
+  if (!text || loading.value || restoringHistory.value) return
 
   const seq = ++requestSeq
   const mode = activeTab.value
@@ -382,12 +427,12 @@ const startAnalysis = async () => {
   activeHistoryId.value = null
 
   // AI 对话模式：把新的提问追加进消息列表，整表发给后端保持多轮上下文
-  if (mode === '3') {
+  if (mode === '3' || mode === '4') {
     chatMessages.value.push({ role: 'user', content: text })
     scrollToBottom(true)
 
     await start({
-      scene: 'chat',
+      scene: mode === '4' ? 'jobSearch' : 'chat',
       messages: chatMessages.value.map((message) => ({ ...message })),
       conversationId: conversationId.value || undefined,
       onConversationId: (id) => {
@@ -446,6 +491,7 @@ const changeAnalysis = (mode: AnalysisMode) => {
   if (mode === activeTab.value) return
 
   requestSeq++
+  restoringHistory.value = false
   reset()
   activeTab.value = mode
   currentPrompt.value = ''
@@ -459,13 +505,15 @@ const changeAnalysis = (mode: AnalysisMode) => {
 watch(
   () => route.query.mode,
   (mode) => {
-    if (mode === '1' || mode === '2' || mode === '3') changeAnalysis(mode)
+    const nextMode = parseMode(mode)
+    if (nextMode) changeAnalysis(nextMode)
   },
 )
 
 /** 新对话：保留历史记录，只清空当前工作区 */
 const startNew = () => {
   requestSeq++
+  restoringHistory.value = false
   reset()
   currentPrompt.value = ''
   content.value = ''
@@ -475,28 +523,30 @@ const startNew = () => {
   focusComposer()
 }
 
-/** 打开一条历史记录：按会话 ID 拉取完整消息后还原；已拿到详情时直接复用 */
-const openHistory = async (item: HistoryItem, detail?: ConversationDetail) => {
+/** 打开历史记录：从详情接口恢复消息和实际场景 */
+const openHistory = async (id: string, previewMode: AnalysisMode) => {
   requestSeq++
   reset()
   const seq = requestSeq
+  restoringHistory.value = true
 
-  activeTab.value = item.mode
+  activeTab.value = previewMode
   content.value = ''
   currentPrompt.value = ''
   chatMessages.value = []
-  conversationId.value = item.id
-  activeHistoryId.value = item.id
+  conversationId.value = id
+  activeHistoryId.value = id
 
   try {
-    const data = detail ?? (await getConversation(item.id))
+    const data = await getConversation(id)
     if (seq !== requestSeq) return
+    activeTab.value = sceneToMode(data.scene)
 
     const messages = data.messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
       .map((message) => ({ role: message.role as 'user' | 'assistant', content: message.content }))
 
-    if (item.mode === '3') {
+    if (!isSingle.value) {
       chatMessages.value = messages
     } else {
       // 单轮分析只展示最后一组问答，回答原文重新解析成报告
@@ -506,11 +556,15 @@ const openHistory = async (item: HistoryItem, detail?: ConversationDetail) => {
       raw.value = lastAssistant?.content ?? ''
     }
     // 多轮对话停在最新消息；单轮报告回到开头
-    if (item.mode === '3') scrollToBottom()
+    if (!isSingle.value) scrollToBottom()
     else scrollToTop()
   } catch (err) {
     if (seq !== requestSeq) return
+    conversationId.value = ''
+    activeHistoryId.value = null
     error.value = err instanceof Error ? err.message : '历史记录加载失败'
+  } finally {
+    if (seq === requestSeq) restoringHistory.value = false
   }
 }
 
@@ -541,7 +595,7 @@ const handleHistoryClick = (item: HistoryItem) => {
     toggleSelect(item.id)
     return
   }
-  openHistory(item)
+  openHistory(item.id, item.mode)
 }
 
 /** 批量删除选中的会话 */
@@ -627,19 +681,21 @@ const scrollToTop = async () => {
 // 流式输出时跟随滚动，仅多轮对话需要；单轮报告不跟随，避免一路追到报告末尾
 // 用户主动往上翻时同样不打扰
 watch([raw, loading, error], () => {
-  if (activeTab.value === '3' && isNearBottom()) scrollToBottom()
+  if (!isSingle.value && isNearBottom()) scrollToBottom()
 })
 
 // ---------- 页面文案 ----------
 const placeholder = computed(() => {
   if (activeTab.value === '1') return '写下你的技术栈、项目经验和求职意向…'
   if (activeTab.value === '3') return '随便聊聊，或说说求职、工作上的困扰…'
+  if (activeTab.value === '4') return '输入城市、技能或职责关键词，查询岗位正文…'
   return '粘贴岗位 JD，越完整分析越准确…'
 })
 
 const welcomeTitle = computed(() => {
   if (activeTab.value === '1') return '先说说你的情况'
   if (activeTab.value === '3') return '想聊点什么？'
+  if (activeTab.value === '4') return '想了解哪些岗位？'
   return '先粘贴一份岗位 JD'
 })
 
@@ -648,6 +704,8 @@ const welcomeDesc = computed(() => {
     return '写下你的技术栈、项目经验和求职意向，AI 会给出竞争力评分、市场定位、薪资区间和能力雷达。'
   if (activeTab.value === '3')
     return '求职、工作、生活里的事都可以聊，也可以让 AI 帮你分析分析、出出主意。'
+  if (activeTab.value === '4')
+    return '从有正文的招聘岗位里查找资料，回答附上可打开的岗位来源。'
   return '把岗位描述粘贴到下方输入框，AI 会拆解岗位要求、隐藏信息与面试准备方向。'
 })
 
@@ -660,6 +718,8 @@ const welcomeExamples = computed(() => {
     ]
   if (activeTab.value === '3')
     return ['最近面试总没结果，帮我分析分析', '想转行又不敢，帮我权衡一下', '简历亮点该怎么提炼']
+  if (activeTab.value === '4')
+    return ['北京有哪些岗位要求 Python？', '哪些岗位提到数据看板？']
   return []
 })
 
@@ -668,33 +728,12 @@ const welcomeExamples = computed(() => {
 
 // 进入页面拉取一次历史会话列表；带 conversationId 时（从分析报告页进入）直接恢复该记录
 const initHistory = async () => {
-  await loadHistory()
-
   const rawId = route.query.conversationId
   const id = Array.isArray(rawId) ? rawId[0] : rawId
-  if (typeof id !== 'string' || !id || !getToken()) return
-
-  const item = history.value.find((entry) => entry.id === id)
-  if (item) {
-    openHistory(item)
-    return
-  }
-
-  // 会话不在侧栏最近记录里：按 ID 直接拉取，用 scene 推断分析方式
-  try {
-    const detail = await getConversation(id)
-    openHistory(
-      {
-        id,
-        mode: sceneToMode(detail.scene),
-        title: '',
-        time: detail.updateTime,
-        messageCount: detail.messages.length,
-      },
-      detail,
-    )
-  } catch {
-    // 会话不存在或不属于当前用户时保持默认空状态
+  if (typeof id === 'string' && id && !isGuest) {
+    await Promise.all([loadHistory(), openHistory(id, activeTab.value)])
+  } else {
+    await loadHistory()
   }
 }
 
@@ -1366,6 +1405,21 @@ onBeforeUnmount(() => {
   color: var(--jv-ink);
   word-break: break-word;
   white-space: pre-wrap;
+}
+
+.ai-msg__sources {
+  margin-top: 12px;
+  font-size: 13px;
+
+  ul {
+    margin: 6px 0 0;
+    padding-left: 20px;
+  }
+
+  a {
+    color: var(--jv-primary);
+    overflow-wrap: anywhere;
+  }
 }
 
 .ai-msg__notice {
