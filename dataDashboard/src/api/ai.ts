@@ -104,10 +104,29 @@ export interface StreamAIOptions {
   onDelta: (delta: string) => void
 }
 
-/**
- * 流式调用AI分析接口
- * 单轮场景传 input，多轮场景传完整 messages 历史
- */
+/** 保留最近的连续历史，给本轮提问及后端的字符预算留足空间。 */
+function messagesForRequest(messages: AiMessage[]): AiMessage[] {
+  const maxMessages = 30
+  const maxMessageLength = 8_000
+  const maxTotalLength = 30_000
+  const latest = messages.at(-1)
+  if (latest && latest.content.trim().length > maxMessageLength) {
+    throw new Error('单次提问不能超过 8000 字')
+  }
+
+  const recent: AiMessage[] = []
+  let remaining = maxTotalLength
+  for (let i = messages.length - 1; i >= 0 && recent.length < maxMessages; i--) {
+    const message = messages[i]!
+    const content = message.content.trim().slice(0, maxMessageLength)
+    if (!content || content.length > remaining) break
+    recent.push({ role: message.role, content })
+    remaining -= content.length
+  }
+  return recent.reverse()
+}
+
+/** 流式调用 AI 接口。单轮传 input，多轮传最近的 messages。 */
 export async function streamAI({
   scene,
   input,
@@ -130,7 +149,7 @@ export async function streamAI({
     body: JSON.stringify({
       scene,
       input,
-      messages,
+      messages: messages ? messagesForRequest(messages) : undefined,
       context,
       conversationId,
     }),

@@ -451,6 +451,7 @@ onMounted(loadFavorites)
 .comparison-source {
   display: block;
   color: var(--el-color-primary);
+  text-decoration: none;
 }
 
 .comparison-scroll {

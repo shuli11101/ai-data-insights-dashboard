@@ -318,9 +318,11 @@ const hotJobs = computed(() => jobList.value.slice(0, 4))
 
 /** 执行搜索：跳转到职位搜索页，带上关键词与城市，列表由该页调用岗位列表接口 */
 const handleSearch = () => {
-  const query: Record<string, string> = {}
   const text = searchText.value.trim()
-  if (text) query.keyword = text
+  // 搜索框为空时不跳转，点击搜索按钮或回车都不做任何操作
+  if (!text) return
+
+  const query: Record<string, string> = { keyword: text }
   if (cityFilter.value) query.city = cityFilter.value
 
   router.push({ path: '/jobs', query })

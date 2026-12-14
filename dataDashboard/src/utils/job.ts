@@ -18,3 +18,21 @@ export const formatSalary = (salary: SalaryFields): string => {
   if (min == null || max == null) return '面议'
   return `${min}–${max}K`
 }
+
+/** 标签展示的最大字符数，超出截断（tags_all 里含「接受无人力资源专员/助理经验」这类长标签） */
+export const MAX_TAG_LENGTH = 30
+
+/**
+ * 职位描述区域的内容行
+ * 只认后端返回的 jd 正文，按行拆分；没有 jd 时返回空数组，由页面显示空态。
+ * tags_all 是技能/经验标签，不能当作描述兜底（否则 SpringCloud、JavaScript 这类标签会被当成正文）。
+ */
+export const toDescriptionLines = (jd?: string | null): string[] =>
+  (jd ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+/** 标签展示文案：超过 MAX_TAG_LENGTH 截断并加省略号 */
+export const formatTag = (tag: string): string =>
+  tag.length > MAX_TAG_LENGTH ? `${tag.slice(0, MAX_TAG_LENGTH - 3)}...` : tag

@@ -30,9 +30,9 @@
           <p class="sheet__meta">{{ metaText }}</p>
           <p class="sheet__company">{{ job.company }}</p>
 
-          <div v-if="shortTags.length" class="sheet__tags">
-            <el-tag v-for="tag in shortTags" :key="tag" size="small" effect="light" class="sheet__tag">
-              {{ tag }}
+          <div v-if="allTags.length" class="sheet__tags">
+            <el-tag v-for="tag in allTags" :key="tag" size="small" effect="light" class="sheet__tag">
+              {{ formatTag(tag) }}
             </el-tag>
           </div>
 
@@ -59,7 +59,7 @@
           <h2 class="sheet__section-title">任职要求</h2>
           <ul class="sheet__list sheet__list--dot">
             <li>经验要求：{{ job.experience || '经验不限' }}</li>
-            <li v-if="shortTags.length">技能要求：{{ shortTags.join('、') }}</li>
+            <li v-if="allTags.length">技能要求：{{ tagText }}</li>
           </ul>
 
           <h2 class="sheet__section-title">公司介绍</h2>
@@ -139,11 +139,8 @@ import {
   type JobDetail,
   type MatchReport,
 } from '@/api/server'
-import { formatSalary } from '@/utils/job'
+import { formatSalary, formatTag, toDescriptionLines } from '@/utils/job'
 import { getToken } from '@/utils/token'
-
-/** 超过这个长度视为描述文本，其余当作技能标签（与岗位描述弹窗保持同一口径） */
-const DESCRIPTION_MIN_LENGTH = 10
 
 const route = useRoute()
 const router = useRouter()
@@ -177,8 +174,10 @@ const metaText = computed(() => {
 })
 
 const allTags = computed(() => job.value?.tags_all ?? [])
-const descriptionLines = computed(() => allTags.value.filter((tag) => tag.length >= DESCRIPTION_MIN_LENGTH))
-const shortTags = computed(() => allTags.value.filter((tag) => tag.length < DESCRIPTION_MIN_LENGTH))
+/** 职位描述：只认后端 jd 正文，tags_all 属于标签，不再当描述兜底 */
+const descriptionLines = computed(() => toDescriptionLines(job.value?.jd))
+/** 技能要求文案：全部标签参与展示（截断长标签），避免去掉描述兜底后长标签无处显示 */
+const tagText = computed(() => allTags.value.map(formatTag).join('、'))
 
 /** 匹配度限制在 0–100，避免脏数据把进度条撑破 */
 const clampScore = computed(() => Math.min(100, Math.max(0, report.value?.score ?? 0)))
@@ -466,6 +465,8 @@ watch(jobId, fetchDetail, { immediate: true })
     font-size: 13px;
     font-weight: 500;
     border-radius: 10px;
+    /* 「查看原始招聘页」用 a 标签充当按钮，需去掉浏览器默认下划线 */
+    text-decoration: none;
 
     --el-button-text-color: var(--jv-text);
     --el-button-bg-color: #ffffff;

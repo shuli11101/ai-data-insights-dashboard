@@ -112,7 +112,7 @@
                 <h3 class="detail__section">任职要求</h3>
                 <ul class="detail__list">
                   <li>经验要求：{{ detail.experience || '经验不限' }}</li>
-                  <li v-if="shortTags.length">技能要求：{{ shortTags.join('、') }}</li>
+                  <li v-if="allTags.length">技能要求：{{ tagText }}</li>
                 </ul>
 
                 <div class="detail__divider"></div>
@@ -155,7 +155,7 @@ import { getToken } from '@/utils/token'
 import AiMatchPanel from '@/components/ai-match-panel.vue'
 import CityAutocomplete from '@/components/city-autocomplete.vue'
 import JdDescriptionPanel from '@/components/jd-description-panel.vue'
-import { formatSalary as formatSalaryText } from '@/utils/job'
+import { formatSalary as formatSalaryText, formatTag, toDescriptionLines } from '@/utils/job'
 
 /** 列表接口返回的岗位行（比详情少了城市等字段） */
 interface JobRow {
@@ -189,8 +189,6 @@ const SALARY_OPTIONS = [
 ]
 
 const PAGE_SIZE = 8
-const DESCRIPTION_MIN_LENGTH = 10
-const MAX_TAG_LENGTH = 30
 
 const route = useRoute()
 const router = useRouter()
@@ -269,18 +267,12 @@ const detailMeta = computed(() => {
 })
 
 const allTags = computed(() => detail.value?.tags_all ?? [])
-/** 职位描述：优先用接口返回的 jd 正文，缺失时兼容旧数据（长文本混在 tags_all 里） */
-const descriptionLines = computed(() => {
-  const jd = detail.value?.jd?.trim()
-  if (jd) return jd.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-  return allTags.value.filter((tag) => tag.length >= DESCRIPTION_MIN_LENGTH)
-})
-const shortTags = computed(() => allTags.value.filter((tag) => tag.length < DESCRIPTION_MIN_LENGTH))
+/** 职位描述：只认后端 jd 正文，tags_all 属于标签，不再当描述兜底 */
+const descriptionLines = computed(() => toDescriptionLines(detail.value?.jd))
+/** 技能要求文案：全部标签参与展示（截断长标签） */
+const tagText = computed(() => allTags.value.map(formatTag).join('、'))
 
 const formatSalary = (job: JobRow) => formatSalaryText(job)
-
-const formatTag = (tag: string) =>
-  tag.length > MAX_TAG_LENGTH ? `${tag.slice(0, MAX_TAG_LENGTH - 3)}...` : tag
 
 /** 把当前输入与筛选条件拼成 query，空值不写入 */
 const buildQuery = () => {
