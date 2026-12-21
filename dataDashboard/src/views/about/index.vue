@@ -100,10 +100,13 @@ interface Skill {
 }
 
 const skills: Skill[] = [
-  { title: '前端', tags: ['Vue', 'TypeScript', 'Element Plus', 'Vite', 'ECharts'] },
-  { title: '后端', tags: ['Node.js', 'NextJS', 'PostgreSQL', 'Redis', 'Prisma'] },
-  { title: '数据', tags: ['ClickHouse', 'Apache Airflow', 'dbt', 'Pandas'] },
-  { title: 'AI', tags: ['Pytorch', 'LangChain', 'Milvus', 'OpenAI GPT-4o'] },
+  { title: '前端', tags: ['Vue 3', 'TypeScript', 'Element Plus', 'Vite', 'ECharts', 'Pinia', 'uni-app'] },
+  {
+    title: '后端',
+    tags: ['Java 17', 'Spring Boot 3', 'Spring Security', 'MyBatis-Plus', 'JWT', 'Knife4j', 'MinIO / S3', 'Docker'],
+  },
+  { title: '数据', tags: ['MySQL 8.4', 'Redis 7', 'ChromaDB', 'FastEmbed BGE'] },
+  { title: 'AI', tags: ['Python 3.12', 'FastAPI', 'DeepSeek', 'OpenAI SDK', 'SSE 流式输出'] },
 ]
 
 /** 功能说明：图标用内联 SVG，颜色由 CSS 的 color 统一控制（svg 内部使用 currentColor） */
