@@ -177,10 +177,10 @@ const goJobDetail = (id: number) => {
 /** 获取个人信息并打印，便于调试 */
 const getPersonalInfo = () => {
   try {
-    const data = personalInfoStore.info
-    console.log('个人信息：', data)
+    // const data = personalInfoStore.info
+    // console.log('个人信息：', data)
   } catch (error) {
-    console.log('获取个人信息失败：', error)
+    // console.log('获取个人信息失败：', error)
   }
 }
 
@@ -245,7 +245,7 @@ const fetchJobList = async () => {
     if (!list.length || jobList.value.length >= res.total) jobListFinished.value = true
     success = true
   } catch (error) {
-    console.log('获取岗位列表失败：', error)
+    // console.log('获取岗位列表失败：', error)
   } finally {
     jobListLoading.value = false
 

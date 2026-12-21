@@ -125,7 +125,7 @@ const personalInfo = usePersonalInfoStore()
 /** 个人信息里的期望薪资以「元/月」存储，展示统一换算成 k */
 const expectedK = computed(() => {
   const value = personalInfo.info?.expectedSalary
-  console.log("薪资", value)
+  // console.log("薪资", value)
   return value == null ? null : Math.round(value / 1000)
 })
 

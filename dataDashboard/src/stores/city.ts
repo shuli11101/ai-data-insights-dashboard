@@ -36,8 +36,8 @@ export const useCityStore = defineStore('city', () => {
         loaded.value = true
         return list.value
       })
-      .catch((error) => {
-        console.log('获取城市列表失败：', error)
+      .catch((_error) => {
+        // console.log('获取城市列表失败：', _error)
         return list.value
       })
       .finally(() => {

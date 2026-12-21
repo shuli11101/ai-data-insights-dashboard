@@ -60,7 +60,9 @@ export const usePersonalInfoStore = defineStore('personalInfo', () => {
 
   // 首次使用时自动拉取一次：页面直接用 store 读取即可，不用各自触发请求
   // 失败时吞掉异常，避免未处理的 Promise rejection；需要的页面仍可 await fetchPersonal 自行处理
-  fetchPersonal().catch((error) => console.log('获取个人信息失败：', error))
+  fetchPersonal().catch((_error) => {
+    // console.log('获取个人信息失败：', _error)
+  })
 
   return { info, loaded, filled, context, fetchPersonal, submitPersonal, reset }
 })

@@ -70,11 +70,11 @@
 
     <!-- 在线分享弹窗 -->
     <div class="online_share_dialog">
-      <el-dialog v-model="isOpened" width="520px" title="复制链接">
+      <el-dialog v-model="isOpened" width="520px" title="分享网站首页">
         <div class="line"></div>
-        <span class="dialog__desc">任何获得该链接的成员都可以查看此看板，链接已包含当前筛选条件。</span>
+        <span class="dialog__desc">复制链接即可分享网站首页，不包含当前筛选条件。</span>
         <div class="links">
-          <div class="link">https://github.com/shuli11101/ai-data-insights-dashboard</div>
+          <input ref="linkInput" class="link" :value="shareUrl" aria-label="网站首页链接" readonly />
           <el-button :class="{ 'link_btn--success': isCopySuccess }" class="link_btn" type="primary"
             @click="copyLink">
             <el-icon class="link_btn__icon">
@@ -151,19 +151,54 @@ const openGitHubRepo = () => {
 
 /** 在线分享弹窗 */
 const isOpened = ref(false)
+// 页面展示和复制共用同一个公网首页地址。
+const shareUrl = 'http://129.204.29.41:8088/'
+const linkInput = ref<HTMLInputElement | null>(null)
+const isCopySuccess = ref(false)
+
+// 每次打开弹窗时清除上一次的复制状态。
 const onlineShare = () => {
+  // 重新打开时按钮恢复为“复制”。
+  isCopySuccess.value = false
   isOpened.value = true
 }
 
-const isCopySuccess = ref(false)
-const copyLink = async () => {
+// 在普通 HTTP 页面或剪贴板权限被拒绝时尝试兼容复制。
+const copySelectedLink = () => {
+  // 选中可见的只读链接，失败后仍可手动复制。
+  const input = linkInput.value
+  if (!input) return false
+  input.focus()
+  input.select()
+
+  // 旧接口可能返回 false，也可能因浏览器策略抛出异常。
   try {
-    await navigator.clipboard.writeText('https://github.com/shuli11101/ai-data-insights-dashboard')
-    ElMessage.success('已复制')
-    isCopySuccess.value = true
+    return document.execCommand('copy')
   } catch {
-    ElMessage.error('复制链接失败')
-    isCopySuccess.value = false
+    return false
+  }
+}
+
+// 优先使用现代剪贴板接口，仅在实际复制成功后显示成功提示。
+const copyLink = async () => {
+  // 普通 HTTP 页面直接走兼容路径，保留本次点击的用户授权。
+  let copied = false
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    // 用户拒绝剪贴板权限时仍可选择链接。
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      copied = true
+    } catch {
+      // 交给下方的兼容方式继续处理。
+    }
+  }
+
+  // 自动复制失败时保留选区，方便键盘或长按复制。
+  isCopySuccess.value = copied || copySelectedLink()
+  if (isCopySuccess.value) {
+    ElMessage.success('已复制')
+  } else {
+    ElMessage.warning('请手动复制输入框中的首页链接')
   }
 }
 </script>
@@ -439,6 +474,8 @@ const copyLink = async () => {
   }
 
   .link {
+    flex: 1;
+    min-width: 0;
     padding: 8px 12px;
     overflow: hidden;
     font-size: 12.5px;

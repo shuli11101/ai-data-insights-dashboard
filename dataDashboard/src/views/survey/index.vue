@@ -150,7 +150,7 @@ const handleSubmit = async () => {
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
-  console.log(form)
+  // console.log(form)
   // 提交用户基础信息（IP 由服务端从请求中获取）
   await personalInfoStore.submitPersonal({
     city: form.city,

@@ -321,7 +321,7 @@ const handleRegister = async () => {
     try {
       await userStore.fetchProfile()
     } catch (error) {
-      console.log('获取用户信息失败：', error)
+      // console.log('获取用户信息失败：', error)
     }
 
     ElMessage.success('注册成功')

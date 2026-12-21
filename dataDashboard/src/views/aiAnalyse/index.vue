@@ -712,9 +712,7 @@ const welcomeDesc = computed(() => {
 const welcomeExamples = computed(() => {
   if (activeTab.value === '1')
     return [
-      '3 年前端，Vue + TypeScript，想看看能投什么岗位',
-      '帮我梳理一下我的技术栈短板',
-      '我想转 AI 应用开发，需要补什么',
+      '3 年前端，Vue + TypeScript，想看看能投什么岗位'
     ]
   if (activeTab.value === '3')
     return ['最近面试总没结果，帮我分析分析', '想转行又不敢，帮我权衡一下', '简历亮点该怎么提炼']

@@ -215,7 +215,7 @@ const loadCharts = async () => {
       avg_salary: Number(item.avg_salary),
     }))
   } catch (error) {
-    console.log('获取首页统计数据失败：', error)
+    // console.log('获取首页统计数据失败：', error)
   } finally {
     loading.value = false
   }
