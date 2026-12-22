@@ -1,4 +1,6 @@
-# JobVision · AI 数据洞察求职仪表盘（前端）
+# JobVision · Web 开发指南
+
+[项目首页](../README.md) · [Java 接口与服务](https://github.com/shuli11101/ai-data-insights-dashboard-server) · [AI 服务](https://github.com/shuli11101/ai-data-insights-dashboard-ai-service)
 
 基于岗位数据与 AI 的求职辅助工具，提供岗位搜索与详情、AI 匹配分析、个人技能评估、JD 岗位拆解、收藏与报告管理等功能。
 
@@ -26,7 +28,7 @@
 - 后端服务已在 `http://127.0.0.1:8081` 启动
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -63,7 +65,7 @@ src/
 | 路径 | 页面 |
 | --- | --- |
 | `/` | 首页（搜索、宣传位、岗位推荐、市场图表） |
-| `/ai-analyse` | AI 分析（技能评估 / JD 拆解 / 多轮对话） |
+| `/ai-analyse` | AI 分析（技能评估 / JD 拆解 / 多轮对话 / 岗位问答） |
 | `/jobs` | 职位搜索（列表 + 右侧详情） |
 | `/job/:id` | 岗位详情 |
 | `/reports` | 分析报告 |
@@ -80,9 +82,28 @@ src/
 | `jd` | AI 分析页 | JD 岗位拆解 |
 | `jdDesc` | 职位搜索 / 岗位详情的「JD 岗位描述」面板 | 与 `jd` 同一套小节，入口独立 |
 | `chat` | AI 分析页 | 多轮对话 |
+| `jobSearch` | AI 分析页 → 岗位问答 | 按 JD 回答、展示岗位来源、在同一会话追问或总结需求 |
 | `match` | 岗位匹配面板 | 走独立接口 `/api/ai/match` |
 
-单轮场景统一调用 `POST /api/ai/chat` 并以流式返回；提示词与输出小节由后端维护，前端按 `## 小节标题` 解析文本（见 `src/utils/aiText.ts`），因此新增场景需要前后端同时约定小节结构。
+除独立匹配接口外，分析与对话共用 `POST /api/ai/chat`。结构化报告通过 [aiText.ts](src/utils/aiText.ts) 解析小节。岗位问答单独处理正文和来源，避免所有回答都被套用报告结构。
+
+## 排查流式对话
+
+1. [api/ai.ts](src/api/ai.ts) 用 Fetch 发 POST，独立处理授权头和响应流。最多发送最近 30 条消息，单条上限 8000 字符。这个限制与后端用于摘要的窗口分别生效。
+2. TextDecoder 以流式模式解码。未读完的一行留在缓冲区，下一块到达后再拼接。检查服务是否按约定发送单行 `data:` 事件及 `[DONE]`。
+3. [useAIStream.ts](src/composables/useAIStream.ts) 在新请求开始前中止旧请求。排查会话切换时，确认旧请求的清理逻辑没有覆盖新请求的状态。
+4. [分析页](src/views/aiAnalyse/index.vue) 的 `jobSearchReplyForDisplay` 拆分来源。若正文正常但链接缺失，先检查服务端是否返回有效岗位清单，再检查展示逻辑。
+
+## 手动回归
+
+| 路径 | 检查项 |
+|---|---|
+| 搜索与详情 | 切换城市、加载下一页、收藏后重新打开详情，核对筛选与收藏状态 |
+| 岗位问答 | 搜索“杭州 Java，必须双休”，追问“那北京呢？”，再要求只总结。核对城市变化、条件保留和来源显示 |
+| 分析报告 | 切换报告并调整容器宽度，核对图表是否重新布局 |
+| 关于页面 | 在 HTTP 环境点击复制。自动复制失败时应能手动选择首页地址 |
+
+构建前执行 `npm run type-check`，生产构建执行 `npm run build`。若从仓库根目录操作，先进入 `dataDashboard/`。
 
 ## 接口约定
 
